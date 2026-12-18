@@ -134,7 +134,7 @@ try {
   if (apart) apart.onclick = () => setApart(!isApart);
   // Stage 2: real servo moves. Yaw turns the arm to the basket; the jaw grabs and releases.
   // 0 pickup (down, jaw open) · 1 deposit (grab, lift, turn, tip, release) · 2 parked (jaw shut, folded) · 3 side-tip (parked + basket tips)
-  const UP = { sh: -1.576, el: .70, wr: .876 }, OPEN = -.9;
+  const UP = { sh: -1.576, el: .70, wr: .876 }, IN = { sh: -1.428, el: 1.112, wr: .316 }, OPEN = -.9;
   const PK = ['ys', 'sh', 'el', 'wr', 'tip', 'jaw'];
   let poseNow = 0;
   function plan(i) {
@@ -143,7 +143,7 @@ try {
     const home = () => { if (turned) { st.push([{ ...UP, jaw: 0 }, 700]); st.push([{ ys: 0 }, 1300]) } };
     const fold = () => { st.push([{ jaw: 0 }, 350]); st.push([{ sh: -.873, el: 0, wr: 0 }, 900]); st.push([{ el: 1.339, wr: -.466 }, 900]) };
     if (i === 0) { unTip(); home(); st.push([{ sh: 0, el: 0, wr: 0, jaw: OPEN }, 1300]) }
-    if (i === 1) { unTip(); if (!turned) { st.push([{ jaw: 0 }, 450]); st.push([{ ...UP }, 1200]); st.push([{ ys: Math.PI }, 1400]) } st.push([{ wr: UP.wr + .9, jaw: OPEN }, 700]) }
+    if (i === 1) { unTip(); if (!turned) { st.push([{ jaw: 0 }, 450]); st.push([{ ...UP }, 1200]); st.push([{ ys: Math.PI }, 1400]) } st.push([{ ...IN }, 1000]); st.push([{ jaw: OPEN }, 500]); st.push([{ wr: IN.wr + .35 }, 450]) }
     if (i === 2) { unTip(); home(); fold() }
     if (i === 3) { if (poseNow !== 2 || turned) { home(); fold() } st.push([{ tip: -1.1 }, 1100]) }
     return st;
