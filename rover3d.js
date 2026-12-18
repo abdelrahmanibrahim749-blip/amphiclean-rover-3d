@@ -105,13 +105,13 @@ try {
   floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
 
   const cam = new THREE.PerspectiveCamera(26, 1, R * .05, R * 40);
-  const target = new THREE.Vector3(0, H * .3, 0);
+  const target = new THREE.Vector3(0, H * .4, 0);
   const controls = new OrbitControls(cam, cv);
   Object.assign(controls, { enableDamping: true, dampingFactor: .08, enablePan: false, enableZoom: false, rotateSpeed: .7, minPolarAngle: .35, maxPolarAngle: 1.45, autoRotateSpeed: .6 });
   controls.target.copy(target);
   controls.touches = { ONE: coarse ? null : THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_ROTATE };
 
-  const S = { E: 0, zoom: 1, active: false, idleAt: 0, ys: 0, sh: 0, el: 0, wr: 0, tip: 0, jaw: -.9, amp: 0, ph: 0, spin: true }, TW = [];
+  const S = { E: 0, zoom: 1.08, active: false, idleAt: 0, ys: 0, sh: 0, el: 0, wr: 0, tip: 0, jaw: -.9, amp: 0, ph: 0, spin: true }, TW = [];
   const io = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
   function tw(o, k, to, d, delay = 0, keep = false) { if (!keep) for (let i = TW.length - 1; i >= 0; i--) if (TW[i].o === o && TW[i].k === k) TW.splice(i, 1); if (reduce) { o[k] = to; return } TW.push({ o, k, from: null, to, d, t0: performance.now() + delay }) }
 
@@ -130,7 +130,7 @@ try {
 
   const apart = document.getElementById('r3apart');
   let isApart = false;
-  function setApart(on) { isApart = on; if (apart) { apart.setAttribute('aria-pressed', String(on)); apart.textContent = on ? 'Put it together' : 'Take it apart' } tw(S, 'E', on ? 1 : 0, 1100); tw(S, 'zoom', on ? 1.6 : 1, 1100); if (on) { setPose(0); setDrive(false) } }
+  function setApart(on) { isApart = on; if (apart) { apart.setAttribute('aria-pressed', String(on)); apart.textContent = on ? 'Put it together' : 'Take it apart' } tw(S, 'E', on ? 1 : 0, 1100); tw(S, 'zoom', on ? 1.7 : 1.08, 1100); if (on) { setPose(0); setDrive(false) } }
   if (apart) apart.onclick = () => setApart(!isApart);
   // Stage 2: real servo moves. Yaw turns the arm to the basket; the jaw grabs and releases.
   // 0 pickup (down, jaw open) · 1 deposit (grab, lift, turn, tip, release) · 2 parked (jaw shut, folded) · 3 side-tip (parked + basket tips)
@@ -141,7 +141,7 @@ try {
     const st = [], turned = Math.abs(S.ys) > .05, tipped = Math.abs(S.tip) > .02;
     const unTip = () => { if (tipped) st.push([{ tip: 0 }, 900]) };
     const home = () => { if (turned) { st.push([{ ...UP, jaw: 0 }, 700]); st.push([{ ys: 0 }, 1300]) } };
-    const fold = () => { st.push([{ jaw: 0 }, 350]); st.push([{ sh: -.55, el: .35, wr: .3 }, 750]); st.push([{ el: 1.2, wr: .8 }, 850]) };
+    const fold = () => { st.push([{ jaw: 0 }, 350]); st.push([{ sh: -.873, el: 0, wr: 0 }, 900]); st.push([{ el: 1.339, wr: -.466 }, 900]) };
     if (i === 0) { unTip(); home(); st.push([{ sh: 0, el: 0, wr: 0, jaw: OPEN }, 1300]) }
     if (i === 1) { unTip(); if (!turned) { st.push([{ jaw: 0 }, 450]); st.push([{ ...UP }, 1200]); st.push([{ ys: Math.PI }, 1400]) } st.push([{ wr: UP.wr + .9, jaw: OPEN }, 700]) }
     if (i === 2) { unTip(); home(); fold() }
@@ -171,39 +171,6 @@ try {
   place(intro ? fromAz : HOME.az, intro ? fromEl : HOME.el); controls.enabled = !intro;
   cv.addEventListener('dblclick', () => { intro = true; t0 = performance.now(); fromAz = Math.atan2(cam.position.x - target.x, cam.position.z - target.z); fromEl = Math.asin(Math.max(-1, Math.min(1, (cam.position.y - target.y) / cam.position.distanceTo(target)))); controls.enabled = false });
 
-  // ---- arrows pointing at the rover's parts; they follow the model as it turns and moves ----
-  const svgNS = 'http://www.w3.org/2000/svg', tagBox = document.createElement('div'), tsvg = document.createElementNS(svgNS, 'svg');
-  tagBox.className = 'tags'; tagBox.setAttribute('aria-hidden', 'true'); tagBox.appendChild(tsvg); stage.appendChild(tagBox);
-  const tags = [['Arm · 4 servos', J.sh.inner, [0, 200, 0]], ['Scoop & jaw', J.wr.inner, [-140, 22, 0]], ['Basket', J.tip.inner, [206, 222, 0]],
-    ['Wheels', model, [88, 43, 157]], ['Propellers', model, [518, 48, 100]], ['Floats', model, [300, 110, 204]]]
-    .map(([text, parent, p]) => { const a = new THREE.Object3D(); a.position.fromArray(p); parent.add(a); const el = document.createElement('div'); el.className = 'tag'; el.textContent = text; tagBox.appendChild(el);
-      const ln = document.createElementNS(svgNS, 'path'), dot = document.createElementNS(svgNS, 'circle'); dot.setAttribute('r', '3'); tsvg.append(ln, dot); return { a, el, ln, dot, x: null, y: null, w: 0, h: 0 } });
-  const wp = new THREE.Vector3(), cp = new THREE.Vector3();
-  function drawTags() {
-    const w = stage.clientWidth, h = stage.clientHeight, vis = Math.max(0, 1 - S.E * 4); tagBox.style.opacity = vis; if (!vis) return;
-    cp.copy(target).project(cam); const cx = (cp.x + 1) / 2 * w, cy = (1 - cp.y) / 2 * h;
-    for (const t of tags) {
-      if (!t.w) { t.w = t.el.offsetWidth; t.h = t.el.offsetHeight }
-      t.a.getWorldPosition(wp); wp.project(cam); t.ax = (wp.x + 1) / 2 * w; t.ay = (1 - wp.y) / 2 * h;
-      let dx = t.ax - cx, dy = t.ay - cy; const L = Math.hypot(dx, dy) || 1; dx /= L; dy /= L;
-      t.lx = t.ax + dx * (56 + t.w / 2) - t.w / 2; t.ly = t.ay + dy * 40 - t.h / 2;
-    }
-    const fit = t => { t.lx = Math.max(4, Math.min(w - t.w - 4, t.lx)); t.ly = Math.max(4, Math.min(h - t.h - 4, t.ly));
-      if (t.ly < 190 && t.ly + t.h > 90 && t.lx < 340) t.lx = 340; if (t.lx + t.w > 500 && t.ly < 200) t.ly = 200 };
-    for (let it = 0; it < 6; it++) {
-      for (const t of tags) fit(t);
-      for (let i = 0; i < tags.length; i++) for (let j = i + 1; j < tags.length; j++) {
-        const A = tags[i], B = tags[j], ox = Math.min(A.lx + A.w, B.lx + B.w) - Math.max(A.lx, B.lx) + 8, oy = Math.min(A.ly + A.h, B.ly + B.h) - Math.max(A.ly, B.ly) + 6;
-        if (ox > 0 && oy > 0) { if (ox < oy * 2.5) { const s2 = A.lx < B.lx ? -1 : 1; A.lx += s2 * ox / 2; B.lx -= s2 * ox / 2 } else { const s2 = A.ly < B.ly ? -1 : 1; A.ly += s2 * oy / 2; B.ly -= s2 * oy / 2 } }
-      }
-    }
-    for (const t of tags) {
-      fit(t); t.x = t.x === null ? t.lx : t.x + (t.lx - t.x) * .16; t.y = t.y === null ? t.ly : t.y + (t.ly - t.y) * .16;
-      t.el.style.transform = 'translate(' + t.x.toFixed(1) + 'px,' + t.y.toFixed(1) + 'px)';
-      const ex = Math.max(t.x, Math.min(t.x + t.w, t.ax)), ey = Math.max(t.y, Math.min(t.y + t.h, t.ay));
-      t.ln.setAttribute('d', 'M' + ex.toFixed(1) + ',' + ey.toFixed(1) + 'L' + t.ax.toFixed(1) + ',' + t.ay.toFixed(1)); t.dot.setAttribute('cx', t.ax.toFixed(1)); t.dot.setAttribute('cy', t.ay.toFixed(1));
-    }
-  }
   const tmp = new THREE.Vector3(); let zPrev = S.zoom, last = 0, frames = 0;
   let visible = true; new IntersectionObserver(([e]) => visible = e.isIntersecting).observe(stage);
   stage.classList.add('ready');
@@ -223,7 +190,7 @@ try {
       place(fromAz + (HOME.az - fromAz) * e, fromEl + (HOME.el - fromEl) * e);
       if (k >= 1) { intro = false; controls.enabled = true }
     } else { controls.autoRotate = S.spin && !reduce && !S.active && now - S.idleAt > 2500; controls.update(dt) }
-    renderer.render(scene, cam); drawTags();
+    renderer.render(scene, cam);
     if (++frames === 3) document.documentElement.dataset.r3 = 'ready';
   });
 } catch (e) { console.error(e); stage.classList.add('nogl') }
