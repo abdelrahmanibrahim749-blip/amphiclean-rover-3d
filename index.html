@@ -274,6 +274,62 @@ addEventListener('resize',fitCover);addEventListener('DOMContentLoaded',fitCover
 document.querySelectorAll('[data-i]').forEach(e=>{e.innerHTML=(window.AC_ICONS||{})[e.dataset.i]||''});
 </script>
 <script>if(/[?&]still\b/.test(location.search))document.documentElement.classList.add("still")</script>
+<!-- motion:start -->
+<style>
+:root{--eo:cubic-bezier(0.23,1,0.32,1)}
+@keyframes mvRise{from{opacity:0;transform:translateY(var(--dy,20px))}to{opacity:1;transform:none}}
+@keyframes mvSlide{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
+@keyframes mvFade{from{opacity:0}to{opacity:1}}
+@keyframes mvDraw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes mvFill{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes mvBreath{0%,100%{box-shadow:0 0 0 0 rgba(242,57,45,0)}50%{box-shadow:0 0 0 6px rgba(242,57,45,.18),0 0 22px rgba(242,57,45,.35)}}
+html.mv .title{--dy:18px;animation:mvRise .7s var(--eo) both}
+html.mv .badge{animation:mvSlide .6s var(--eo) .12s both}
+html.mv .logo,html.mv .fac{animation:mvFade .5s ease-out both}
+html.mv [data-mv]{animation:mvRise .65s var(--eo) var(--d) both}
+html.mv .team,html.mv .copy{animation:mvFade .6s ease-out .7s both}
+html.mv .wires path.draw{stroke-dasharray:1;animation:mvDraw .7s var(--eo) var(--d,.9s) both}
+html.mv .wires path.fadein{animation:mvFade .4s ease-out 1.3s both}
+html.mv marker path{animation:mvFade .25s ease-out 1.45s both}
+html.mv .bar{transform-origin:left center;animation:mvFill .5s var(--eo) var(--d) both}
+html.mv .okt{animation:mvFade .3s ease-out var(--d2) both}
+.mode .c{transition:background-color .35s var(--eo),color .35s var(--eo),border-color .35s var(--eo),transform .35s var(--eo)}
+.mode.on .c{transform:scale(1.08)}
+html.mv.live .box.dark{animation:mvBreath 3.2s ease-in-out infinite}
+.pulse{opacity:0;transition:opacity .4s}
+html.mv.live .pulse{opacity:1}
+html.still .pulse{display:none}
+@media (prefers-reduced-motion:reduce){
+  html.mv *{animation-duration:.01s!important;animation-delay:0s!important}
+  .pulse{display:none}
+}
+</style>
+<script>
+(()=>{const H=document.documentElement;if(H.classList.contains('still'))return;
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;H.classList.add('mv');
+const q=s=>[...document.querySelectorAll(s)];
+// panels rise in reading order; their stage labels ride with them
+const delays=[.25,.37,.47,.56];q('.panel').forEach((p,i)=>{p.dataset.mv='';p.style.setProperty('--d',(delays[i]??.6)+'s')});
+q('.abs.stage-lbl').forEach(l=>{l.dataset.mv='';l.style.setProperty('--d','.25s')});
+// wires draw after the panels land; dashed ones just fade
+const ns='http://www.w3.org/2000/svg';const wires=q('.wires path, svg > path[stroke-dasharray="6 4"]').filter(p=>!p.closest('marker'));
+let k=0;wires.forEach(p=>{if(p.getAttribute('stroke-dasharray')){p.classList.add('fadein');return}
+  p.setAttribute('pathLength','1');p.classList.add('draw');p.style.setProperty('--d',(.9+Math.min(k++,8)*.05)+'s')});
+// test bars fill one after another, gaps shrinking
+let t=1.0;q('.bar').forEach((b,i)=>{b.style.setProperty('--d',t+'s');const o=b.nextElementSibling;if(o)o.style.setProperty('--d2',(t+.3)+'s');t+=Math.max(.05,.11-i*.012)});
+if(reduce)return;
+// live loop after the entrance: data pulses on the signal wires + the collection cycle steps
+setTimeout(()=>{H.classList.add('live');
+  const svg=document.querySelector('.wires');
+  wires.filter(p=>p.classList.contains('draw')).forEach((p,i)=>{const c=document.createElementNS(ns,'circle');
+    c.setAttribute('r','3.2');c.setAttribute('fill','#F2392D');c.setAttribute('class','pulse');
+    const m=document.createElementNS(ns,'animateMotion');m.setAttribute('dur',(1.6+(i%3)*.35)+'s');m.setAttribute('repeatCount','indefinite');
+    m.setAttribute('begin',(i*.23%1.4).toFixed(2)+'s');m.setAttribute('path',p.getAttribute('d'));c.appendChild(m);(p.ownerSVGElement||svg).appendChild(c)});
+  const modes=q('.mode');let n=0;setInterval(()=>{if(document.hidden)return;modes.forEach(m=>m.classList.remove('on'));n=(n+1)%modes.length;modes[n].classList.add('on')},1800);
+},2200);
+})();
+</script>
+<!-- motion:end -->
 <script type="module" src="rover3d.js"></script>
 <div class="webbar"><a class="alt" href="light.html">Light version</a><a class="alt" href="build/">Full 3D build</a><a href="Amphiclean-Framework-Cover-Dark.png" download>Download 4K</a></div>
 </body>
