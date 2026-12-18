@@ -26,7 +26,13 @@ body{font-family:"Segoe UI",system-ui,sans-serif;color:var(--ink);position:relat
 .r3.ready canvas{opacity:1}
 .r3 .fb{position:absolute;left:40px;top:40px;width:540px;opacity:.9;transition:opacity .4s}
 .r3.ready .fb{opacity:0}
-.r3ui{position:absolute;right:60px;left:auto;top:238px;display:flex;align-items:center;gap:12px;z-index:2}
+.r3ui{position:absolute;right:60px;left:auto;top:238px;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;max-width:420px;z-index:2}
+.r3ui button.sm{display:inline-flex;align-items:center;gap:5px;padding:6px 10px;font-size:12.5px}
+.r3ui button.sm svg{width:13px;height:13px;transition:transform .6s cubic-bezier(.23,1,.32,1)}
+.r3ui button.sm[aria-pressed=true] svg{transform:rotate(-180deg)}
+.r3ui #r3hint{flex-basis:100%;text-align:right}
+.mode{cursor:pointer}
+@media (hover:hover) and (pointer:fine){.mode:hover .c{border-color:var(--red)}}
 .r3ui button{font:600 13px "Segoe UI",system-ui;color:var(--ink);background:var(--card);border:1.5px solid var(--line2);border-radius:8px;padding:6px 12px;cursor:pointer;transition:transform 160ms cubic-bezier(.23,1,.32,1)}
 .r3ui button:active{transform:scale(.97)}
 .r3ui button[aria-pressed=true]{border-color:var(--red);color:var(--red)}
@@ -131,7 +137,7 @@ addEventListener('resize',fitCover);addEventListener('DOMContentLoaded',fitCover
 <div class="abs fac">Faculty of Computer Science &amp; Engineering<br>New Mansoura University</div>
 
 <div class="abs r3" id="r3" data-base="build/"><img class="fb" src="img/rover-sketch.png" alt="Line drawing of the Amphiclean rover"><canvas id="r3c" aria-label="3D model of the Amphiclean rover. Drag to turn it."></canvas></div>
-<div class="abs r3ui"><button id="r3apart" aria-pressed="false">Take it apart</button><span id="r3hint">Drag to turn · double-click to reset</span></div>
+<div class="abs r3ui"><button id="r3apart" aria-pressed="false">Take it apart</button><button id="r3spin" class="sm" aria-pressed="true" title="Turn the auto-spin on or off"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.8h-2.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>Spin</button><button id="r3drive" class="sm" aria-pressed="false" title="Drive the rover back and forth">Drive</button><span id="r3hint">Drag to turn · double-click to reset</span></div>
 
 <!-- title -->
 <div class="abs title">
@@ -299,6 +305,11 @@ let k=0;wires.forEach(p=>{if(p.getAttribute('stroke-dasharray')){p.classList.add
   p.setAttribute('pathLength','1');p.classList.add('draw');p.style.setProperty('--d',(.9+Math.min(k++,8)*.05)+'s')});
 // test bars fill one after another, gaps shrinking
 let t=1.0;q('.bar').forEach((b,i)=>{b.style.setProperty('--d',t+'s');const o=b.nextElementSibling;if(o)o.style.setProperty('--d2',(t+.3)+'s');t+=Math.max(.05,.11-i*.012)});
+// Stage 2 steps drive the 3D arm: click (or Enter) to pick a step; the cycle also plays by itself
+const modes=q('.mode');let n=0,hold=0;
+const show=i=>{n=i;modes.forEach((m,j)=>m.classList.toggle('on',j===i));if(window.amphRover)window.amphRover.pose(i)};
+modes.forEach((m,i)=>{m.setAttribute('role','button');m.tabIndex=0;m.title='Show '+m.querySelector('b').textContent.toLowerCase()+' on the 3D rover';
+  const go=()=>{hold=performance.now()+15000;show(i)};m.addEventListener('click',go);m.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}})});
 if(reduce)return;
 // live loop after the entrance: data pulses on the signal wires + the collection cycle steps
 setTimeout(()=>{H.classList.add('live');
@@ -307,7 +318,7 @@ setTimeout(()=>{H.classList.add('live');
     c.setAttribute('r','3.2');c.setAttribute('fill','#F2392D');c.setAttribute('class','pulse');
     const m=document.createElementNS(ns,'animateMotion');m.setAttribute('dur',(1.6+(i%3)*.35)+'s');m.setAttribute('repeatCount','indefinite');
     m.setAttribute('begin',(i*.23%1.4).toFixed(2)+'s');m.setAttribute('path',p.getAttribute('d'));c.appendChild(m);(p.ownerSVGElement||svg).appendChild(c)});
-  const modes=q('.mode');let n=0;setInterval(()=>{if(document.hidden)return;modes.forEach(m=>m.classList.remove('on'));n=(n+1)%modes.length;modes[n].classList.add('on')},1800);
+  setInterval(()=>{if(document.hidden||performance.now()<hold)return;show((n+1)%modes.length)},3400);
 },2200);
 })();
 </script>

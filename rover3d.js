@@ -44,12 +44,12 @@ try {
 
   const root = new THREE.Group(), model = new THREE.Group(); root.add(model); scene.add(root);
   const box = new THREE.Box3(), V = a => new THREE.Vector3().fromArray(a), P = [];
-  function add(geo, kind, mn, mx, cat, side) {
+  function add(geo, kind, mn, mx, cat, side, id) {
     const mesh = new THREE.Mesh(geo, new THREE.MeshPhysicalMaterial({ ...MAT[kind], side: THREE.DoubleSide }));
     for (let a = 0; a < 3; a++) { mesh.position.setComponent(a, mn[a]); mesh.scale.setComponent(a, (mx[a] - mn[a]) || 1e-3) }
     mesh.castShadow = mesh.receiveShadow = true;
     const holder = new THREE.Group(); holder.add(mesh); model.add(holder);
-    P.push({ cat, side, c: mn.map((v, a) => (v + mx[a]) / 2), holder, ex: new THREE.Vector3() });
+    P.push({ id, cat, side, c: mn.map((v, a) => (v + mx[a]) / 2), holder, ex: new THREE.Vector3() });
   }
   for (const p of meta.pieces) {
     box.expandByPoint(V(p.mn)).expandByPoint(V(p.mx));
@@ -58,14 +58,14 @@ try {
     g.setAttribute('position', new THREE.BufferAttribute(new Uint16Array(ab.slice(p.op, p.op + p.nv * 6)), 3, true));
     g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(ab.slice(p.on, p.on + p.nv * 3)), 3, true));
     g.setIndex(new THREE.BufferAttribute(p.i32 ? new Uint32Array(ab.slice(p.oi, p.oi + p.nt * 12)) : new Uint16Array(ab.slice(p.oi, p.oi + p.nt * 6)), 1));
-    add(g, p.bought || (p.red ? 'red' : 'print'), p.mn, p.mx, p.cat, p.side);
+    add(g, p.bought || (p.red ? 'red' : 'print'), p.mn, p.mx, p.cat, p.side, p.id);
   }
   for (const c of cmeta) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Uint16Array(cb.slice(c.op, c.op + c.nv * 6)), 3, true));
     g.setIndex(new THREE.BufferAttribute(new Uint32Array(cb.slice(c.oi, c.oi + c.nt * 12)), 1));
     g.computeVertexNormals();
-    add(g, c.id.startsWith('Foam') ? 'EPS' : 'print', c.mn, c.mx, 'floats', /Left/.test(c.id) ? 'L' : 'R');
+    add(g, c.id.startsWith('Foam') ? 'EPS' : 'print', c.mn, c.mx, 'floats', /Left/.test(c.id) ? 'L' : 'R', c.id);
   }
   const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 4.9, 4.6), toneMapped: false });
   const lamps = new THREE.Group(), screen = new THREE.Group();
@@ -79,6 +79,16 @@ try {
     const e = EXP[o.cat] || { k: .4 }, mid = cc[o.cat].s.clone().divideScalar(cc[o.cat].n), sg = o.side === 'L' ? 1 : o.side === 'R' ? -1 : 0;
     o.ex.set(e.x || 0, (e.up || 0) + (sg ? 0 : (e.upC || 0)), (e.out || 0) * sg).add(V(o.c).sub(mid).multiplyScalar(e.k));
   }
+  // ---- joints: arm (yaw > shoulder > elbow > wrist), basket tip hinge, wheels ----
+  function joint(parent, x, y, z) { const g = new THREE.Group(), inner = new THREE.Group(); g.position.set(x, y, z); inner.position.set(-x, -y, -z); g.add(inner); parent.add(g); return { g, inner } }
+  const J = {}; J.yaw = joint(model, 75, 0, 0); J.sh = joint(J.yaw.inner, 75, 185, 0); J.el = joint(J.sh.inner, -75, 185, 0); J.wr = joint(J.el.inner, -108, 36, 0); J.tip = joint(model, 0, 155, -146);
+  const put = (re, j) => { for (const o of P) if (o.id && re.test(o.id)) j.inner.add(o.holder) };
+  put(/^(YawPedestalHousing|YawRotorShoulderSaddle|YawShoulderOrangeArc|YawTrimRing|ShoulderAccent)/, J.yaw);
+  put(/^(UpperArmRibbedLink|ElbowAccent)/, J.sh);
+  put(/^(ForearmRibbedLink|GripperServoMount)/, J.el);
+  put(/^(CurvedLoaderScoop|ClampingThumbJaw)/, J.wr);
+  put(/^(PerforatedCollectionBasket|BasketCaptureClip|RemovableOffsetTipCradle|UprightLatchMoving|TipShaftSealCarrier)/, J.tip);
+  const wheels = []; for (const o of P) if (/^Wheel_/.test(o.id || '')) { const w = joint(model, o.c[0], o.c[1], o.c[2]); w.inner.add(o.holder); wheels.push(w.g) }
   const sharkEx = new THREE.Vector3(EXP.shark.x, EXP.shark.up, 0), cabinEx = new THREE.Vector3(EXP.cabin.x, EXP.cabin.up, 0);
 
   const c = box.getCenter(new THREE.Vector3()); model.position.set(-c.x, -box.min.y, -c.z);
@@ -101,9 +111,9 @@ try {
   controls.target.copy(target);
   controls.touches = { ONE: coarse ? null : THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_ROTATE };
 
-  const S = { E: 0, zoom: 1, active: false, idleAt: 0 }, TW = [];
+  const S = { E: 0, zoom: 1, active: false, idleAt: 0, ys: 0, sh: 0, el: 0, wr: 0, tip: 0, amp: 0, ph: 0, spin: true }, TW = [];
   const io = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
-  function tw(o, k, to, d) { for (let i = TW.length - 1; i >= 0; i--) if (TW[i].o === o && TW[i].k === k) TW.splice(i, 1); if (reduce) { o[k] = to; return } TW.push({ o, k, from: o[k], to, d, t0: performance.now() }) }
+  function tw(o, k, to, d, delay = 0) { for (let i = TW.length - 1; i >= 0; i--) if (TW[i].o === o && TW[i].k === k) TW.splice(i, 1); if (reduce) { o[k] = to; return } TW.push({ o, k, from: null, to, d, t0: performance.now() + delay }) }
 
   const HOME = { az: -38 * Math.PI / 180, el: 15 * Math.PI / 180 };
   let dist = 1;
@@ -117,7 +127,33 @@ try {
   resize(); new ResizeObserver(resize).observe(stage);
 
   const apart = document.getElementById('r3apart');
-  if (apart) apart.onclick = () => { const on = apart.getAttribute('aria-pressed') !== 'true'; apart.setAttribute('aria-pressed', String(on)); apart.textContent = on ? 'Put it together' : 'Take it apart'; tw(S, 'E', on ? 1 : 0, 1100); tw(S, 'zoom', on ? 1.6 : 1, 1100) };
+  let isApart = false;
+  function setApart(on) { isApart = on; if (apart) { apart.setAttribute('aria-pressed', String(on)); apart.textContent = on ? 'Put it together' : 'Take it apart' } tw(S, 'E', on ? 1 : 0, 1100); tw(S, 'zoom', on ? 1.6 : 1, 1100); if (on) { setPose(0); setDrive(false) } }
+  if (apart) apart.onclick = () => setApart(!isApart);
+  // Stage 2 poses (radians): 0 pickup · 1 deposit · 2 parked · 3 side-tip
+  const POSES = [
+    { ys: 0, sh: 0, el: 0, wr: 0, tip: 0 },
+    { ys: 0, sh: -1.25, el: 2.4, wr: -.8, tip: 0 },
+    { ys: 0, sh: -.55, el: 1.2, wr: .8, tip: 0 },
+    { ys: 0, sh: -.55, el: 1.2, wr: .8, tip: -1.1 }];
+  let poseNow = 0;
+  function setPose(i) {
+    const p = POSES[i]; if (!p) return; if (isApart && i) setApart(false);
+    const leavingTip = poseNow === 3 && i !== 3, toTip = i === 3;
+    const armDelay = leavingTip ? 650 : 0, tipDelay = toTip && poseNow !== 2 ? 900 : 0;
+    for (const k of ['ys', 'sh', 'el', 'wr']) tw(S, k, p[k], 1250, armDelay);
+    tw(S, 'tip', p.tip, toTip ? 1100 : 900, tipDelay);
+    poseNow = i; S.idleAt = performance.now();
+  }
+  const spinBtn = document.getElementById('r3spin'), driveBtn = document.getElementById('r3drive');
+  let driving = false;
+  function setSpin(on) { S.spin = on; if (spinBtn) spinBtn.setAttribute('aria-pressed', String(on)) }
+  function setDrive(on) { driving = on; if (driveBtn) { driveBtn.setAttribute('aria-pressed', String(on)); driveBtn.textContent = on ? 'Stop' : 'Drive' } tw(S, 'amp', on ? 1 : 0, on ? 1400 : 1100); if (on && isApart) setApart(false) }
+  if (spinBtn) spinBtn.onclick = () => setSpin(!S.spin);
+  if (driveBtn) driveBtn.onclick = () => setDrive(!driving);
+  { const qp = +(new URLSearchParams(location.search).get('pose') || 0); if (POSES[qp]) { Object.assign(S, POSES[qp]); poseNow = qp } }
+  window.amphRover = { pose: setPose, spin: setSpin, drive: setDrive };
+  window.dispatchEvent(new Event('amph:ready'));
   controls.addEventListener('start', () => { S.active = true }); controls.addEventListener('end', () => { S.active = false; S.idleAt = performance.now() });
   const hint = document.getElementById('r3hint'); if (hint && coarse) hint.textContent = 'Turn with two fingers';
 
@@ -132,15 +168,19 @@ try {
   renderer.setAnimationLoop(now => {
     const dt = Math.min(.05, (now - (last || now)) / 1000); last = now;
     if (!still && (!visible || document.hidden)) return;
-    for (let i = TW.length - 1; i >= 0; i--) { const x = TW[i]; const k = Math.min(1, (now - x.t0) / x.d); x.o[x.k] = x.from + (x.to - x.from) * io(k); if (k >= 1) TW.splice(i, 1) }
+    for (let i = TW.length - 1; i >= 0; i--) { const x = TW[i]; if (now < x.t0) continue; if (x.from === null) x.from = x.o[x.k]; const k = Math.min(1, (now - x.t0) / x.d); x.o[x.k] = x.from + (x.to - x.from) * io(k); if (k >= 1) TW.splice(i, 1) }
     if (Math.abs(S.zoom - zPrev) > 1e-4) { cam.position.sub(controls.target).multiplyScalar(S.zoom / zPrev).add(controls.target); zPrev = S.zoom; dist = cam.position.distanceTo(target) }
     for (const o of P) o.holder.position.copy(tmp.copy(o.ex).multiplyScalar(S.E));
+    J.yaw.g.rotation.y = S.ys; J.sh.g.rotation.z = S.sh; J.el.g.rotation.z = S.el; J.wr.g.rotation.z = S.wr; J.tip.g.rotation.x = S.tip;
+    if (S.amp > 1e-4 || driving) S.ph += dt * .85;
+    const dx = 150 * S.amp * Math.sin(S.ph); root.position.x = dx; root.position.y = 1.2 * S.amp * Math.abs(Math.sin(S.ph * 6));
+    root.rotation.z = -.012 * S.amp * Math.cos(S.ph); for (const w of wheels) w.rotation.z = -dx / 42.5;
     lamps.position.copy(sharkEx).multiplyScalar(S.E); screen.position.copy(cabinEx).multiplyScalar(S.E);
     if (intro) {
       const k = Math.min(1, (now - t0) / 1800), e = ease(k);
       place(fromAz + (HOME.az - fromAz) * e, fromEl + (HOME.el - fromEl) * e);
       if (k >= 1) { intro = false; controls.enabled = true }
-    } else { controls.autoRotate = !reduce && !S.active && now - S.idleAt > 2500; controls.update(dt) }
+    } else { controls.autoRotate = S.spin && !reduce && !S.active && now - S.idleAt > 2500; controls.update(dt) }
     renderer.render(scene, cam);
     if (++frames === 3) document.documentElement.dataset.r3 = 'ready';
   });
