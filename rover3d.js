@@ -81,12 +81,12 @@ try {
   }
   // ---- joints: arm (yaw > shoulder > elbow > wrist), basket tip hinge, wheels ----
   function joint(parent, x, y, z) { const g = new THREE.Group(), inner = new THREE.Group(); g.position.set(x, y, z); inner.position.set(-x, -y, -z); g.add(inner); parent.add(g); return { g, inner } }
-  const J = {}; J.yaw = joint(model, 75, 0, 0); J.sh = joint(J.yaw.inner, 75, 185, 0); J.el = joint(J.sh.inner, -75, 185, 0); J.wr = joint(J.el.inner, -108, 36, 0); J.tip = joint(model, 0, 155, -146);
+  const J = {}; J.yaw = joint(model, 75, 0, 0); J.sh = joint(J.yaw.inner, 75, 185, 0); J.el = joint(J.sh.inner, -75, 185, 0); J.wr = joint(J.el.inner, -108, 36, 0); J.tip = joint(model, 0, 155, -146); J.jaw = joint(J.wr.inner, -115, 46, 0);
   const put = (re, j) => { for (const o of P) if (o.id && re.test(o.id)) j.inner.add(o.holder) };
   put(/^(YawPedestalHousing|YawRotorShoulderSaddle|YawShoulderOrangeArc|YawTrimRing|ShoulderAccent)/, J.yaw);
   put(/^(UpperArmRibbedLink|ElbowAccent)/, J.sh);
   put(/^(ForearmRibbedLink|GripperServoMount)/, J.el);
-  put(/^(CurvedLoaderScoop|ClampingThumbJaw)/, J.wr);
+  put(/^CurvedLoaderScoop/, J.wr); put(/^ClampingThumbJaw/, J.jaw);
   put(/^(PerforatedCollectionBasket|BasketCaptureClip|RemovableOffsetTipCradle|UprightLatchMoving|TipShaftSealCarrier)/, J.tip);
   const wheels = []; for (const o of P) if (/^Wheel_/.test(o.id || '')) { const w = joint(model, o.c[0], o.c[1], o.c[2]); w.inner.add(o.holder); wheels.push(w.g) }
   const sharkEx = new THREE.Vector3(EXP.shark.x, EXP.shark.up, 0), cabinEx = new THREE.Vector3(EXP.cabin.x, EXP.cabin.up, 0);
@@ -111,9 +111,9 @@ try {
   controls.target.copy(target);
   controls.touches = { ONE: coarse ? null : THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_ROTATE };
 
-  const S = { E: 0, zoom: 1, active: false, idleAt: 0, ys: 0, sh: 0, el: 0, wr: 0, tip: 0, amp: 0, ph: 0, spin: true }, TW = [];
+  const S = { E: 0, zoom: 1, active: false, idleAt: 0, ys: 0, sh: 0, el: 0, wr: 0, tip: 0, jaw: -.9, amp: 0, ph: 0, spin: true }, TW = [];
   const io = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
-  function tw(o, k, to, d, delay = 0) { for (let i = TW.length - 1; i >= 0; i--) if (TW[i].o === o && TW[i].k === k) TW.splice(i, 1); if (reduce) { o[k] = to; return } TW.push({ o, k, from: null, to, d, t0: performance.now() + delay }) }
+  function tw(o, k, to, d, delay = 0, keep = false) { if (!keep) for (let i = TW.length - 1; i >= 0; i--) if (TW[i].o === o && TW[i].k === k) TW.splice(i, 1); if (reduce) { o[k] = to; return } TW.push({ o, k, from: null, to, d, t0: performance.now() + delay }) }
 
   const HOME = { az: -38 * Math.PI / 180, el: 15 * Math.PI / 180 };
   let dist = 1;
@@ -125,25 +125,34 @@ try {
     const off = cam.position.clone().sub(target); if (off.lengthSq() > 0) cam.position.copy(target).add(off.setLength(dist));
   }
   resize(); new ResizeObserver(resize).observe(stage);
+  const camQ = new URLSearchParams(location.search).get('cam');
+  if (camQ) { const [a, e, z, x, y, zz] = camQ.split(',').map(Number); target.set(x - c.x, y - box.min.y, zz - c.z); controls.target.copy(target); S.zoom = z; resize(); HOME.az = a * Math.PI / 180; HOME.el = e * Math.PI / 180 }
 
   const apart = document.getElementById('r3apart');
   let isApart = false;
   function setApart(on) { isApart = on; if (apart) { apart.setAttribute('aria-pressed', String(on)); apart.textContent = on ? 'Put it together' : 'Take it apart' } tw(S, 'E', on ? 1 : 0, 1100); tw(S, 'zoom', on ? 1.6 : 1, 1100); if (on) { setPose(0); setDrive(false) } }
   if (apart) apart.onclick = () => setApart(!isApart);
-  // Stage 2 poses (radians): 0 pickup · 1 deposit · 2 parked · 3 side-tip
-  const POSES = [
-    { ys: 0, sh: 0, el: 0, wr: 0, tip: 0 },
-    { ys: 0, sh: -1.25, el: 2.4, wr: -.8, tip: 0 },
-    { ys: 0, sh: -.55, el: 1.2, wr: .8, tip: 0 },
-    { ys: 0, sh: -.55, el: 1.2, wr: .8, tip: -1.1 }];
+  // Stage 2: real servo moves. Yaw turns the arm to the basket; the jaw grabs and releases.
+  // 0 pickup (down, jaw open) · 1 deposit (grab, lift, turn, tip, release) · 2 parked (jaw shut, folded) · 3 side-tip (parked + basket tips)
+  const UP = { sh: -1.576, el: .70, wr: .876 }, OPEN = -.9;
+  const PK = ['ys', 'sh', 'el', 'wr', 'tip', 'jaw'];
   let poseNow = 0;
+  function plan(i) {
+    const st = [], turned = Math.abs(S.ys) > .05, tipped = Math.abs(S.tip) > .02;
+    const unTip = () => { if (tipped) st.push([{ tip: 0 }, 900]) };
+    const home = () => { if (turned) { st.push([{ ...UP, jaw: 0 }, 700]); st.push([{ ys: 0 }, 1300]) } };
+    const fold = () => { st.push([{ jaw: 0 }, 350]); st.push([{ sh: -.55, el: .35, wr: .3 }, 750]); st.push([{ el: 1.2, wr: .8 }, 850]) };
+    if (i === 0) { unTip(); home(); st.push([{ sh: 0, el: 0, wr: 0, jaw: OPEN }, 1300]) }
+    if (i === 1) { unTip(); if (!turned) { st.push([{ jaw: 0 }, 450]); st.push([{ ...UP }, 1200]); st.push([{ ys: Math.PI }, 1400]) } st.push([{ wr: UP.wr + .9, jaw: OPEN }, 700]) }
+    if (i === 2) { unTip(); home(); fold() }
+    if (i === 3) { if (poseNow !== 2 || turned) { home(); fold() } st.push([{ tip: -1.1 }, 1100]) }
+    return st;
+  }
   function setPose(i) {
-    const p = POSES[i]; if (!p) return; if (isApart && i) setApart(false);
-    const leavingTip = poseNow === 3 && i !== 3, toTip = i === 3;
-    const armDelay = leavingTip ? 650 : 0, tipDelay = toTip && poseNow !== 2 ? 900 : 0;
-    for (const k of ['ys', 'sh', 'el', 'wr']) tw(S, k, p[k], 1250, armDelay);
-    tw(S, 'tip', p.tip, toTip ? 1100 : 900, tipDelay);
-    poseNow = i; S.idleAt = performance.now();
+    if (i < 0 || i > 3) return; if (isApart && i) setApart(false);
+    for (let k = TW.length - 1; k >= 0; k--) if (TW[k].o === S && PK.includes(TW[k].k)) TW.splice(k, 1);
+    let t = 0; for (const [to, d] of plan(i)) { for (const k in to) tw(S, k, to[k], d, t, true); t += d }
+    poseNow = i; S.idleAt = performance.now() + t;
   }
   const spinBtn = document.getElementById('r3spin'), driveBtn = document.getElementById('r3drive');
   let driving = false;
@@ -151,7 +160,7 @@ try {
   function setDrive(on) { driving = on; if (driveBtn) { driveBtn.setAttribute('aria-pressed', String(on)); driveBtn.textContent = on ? 'Stop' : 'Drive' } tw(S, 'amp', on ? 1 : 0, on ? 1400 : 1100); if (on && isApart) setApart(false) }
   if (spinBtn) spinBtn.onclick = () => setSpin(!S.spin);
   if (driveBtn) driveBtn.onclick = () => setDrive(!driving);
-  { const qp = +(new URLSearchParams(location.search).get('pose') || 0); if (POSES[qp]) { Object.assign(S, POSES[qp]); poseNow = qp } }
+  { const qp = +(new URLSearchParams(location.search).get('pose') || 0); if (qp) { for (const [to] of plan(qp)) Object.assign(S, to); poseNow = qp } }
   window.amphRover = { pose: setPose, spin: setSpin, drive: setDrive };
   window.dispatchEvent(new Event('amph:ready'));
   controls.addEventListener('start', () => { S.active = true }); controls.addEventListener('end', () => { S.active = false; S.idleAt = performance.now() });
@@ -162,6 +171,39 @@ try {
   place(intro ? fromAz : HOME.az, intro ? fromEl : HOME.el); controls.enabled = !intro;
   cv.addEventListener('dblclick', () => { intro = true; t0 = performance.now(); fromAz = Math.atan2(cam.position.x - target.x, cam.position.z - target.z); fromEl = Math.asin(Math.max(-1, Math.min(1, (cam.position.y - target.y) / cam.position.distanceTo(target)))); controls.enabled = false });
 
+  // ---- arrows pointing at the rover's parts; they follow the model as it turns and moves ----
+  const svgNS = 'http://www.w3.org/2000/svg', tagBox = document.createElement('div'), tsvg = document.createElementNS(svgNS, 'svg');
+  tagBox.className = 'tags'; tagBox.setAttribute('aria-hidden', 'true'); tagBox.appendChild(tsvg); stage.appendChild(tagBox);
+  const tags = [['Arm · 4 servos', J.sh.inner, [0, 200, 0]], ['Scoop & jaw', J.wr.inner, [-140, 22, 0]], ['Basket', J.tip.inner, [206, 222, 0]],
+    ['Wheels', model, [88, 43, 157]], ['Propellers', model, [518, 48, 100]], ['Floats', model, [300, 110, 204]]]
+    .map(([text, parent, p]) => { const a = new THREE.Object3D(); a.position.fromArray(p); parent.add(a); const el = document.createElement('div'); el.className = 'tag'; el.textContent = text; tagBox.appendChild(el);
+      const ln = document.createElementNS(svgNS, 'path'), dot = document.createElementNS(svgNS, 'circle'); dot.setAttribute('r', '3'); tsvg.append(ln, dot); return { a, el, ln, dot, x: null, y: null, w: 0, h: 0 } });
+  const wp = new THREE.Vector3(), cp = new THREE.Vector3();
+  function drawTags() {
+    const w = stage.clientWidth, h = stage.clientHeight, vis = Math.max(0, 1 - S.E * 4); tagBox.style.opacity = vis; if (!vis) return;
+    cp.copy(target).project(cam); const cx = (cp.x + 1) / 2 * w, cy = (1 - cp.y) / 2 * h;
+    for (const t of tags) {
+      if (!t.w) { t.w = t.el.offsetWidth; t.h = t.el.offsetHeight }
+      t.a.getWorldPosition(wp); wp.project(cam); t.ax = (wp.x + 1) / 2 * w; t.ay = (1 - wp.y) / 2 * h;
+      let dx = t.ax - cx, dy = t.ay - cy; const L = Math.hypot(dx, dy) || 1; dx /= L; dy /= L;
+      t.lx = t.ax + dx * (56 + t.w / 2) - t.w / 2; t.ly = t.ay + dy * 40 - t.h / 2;
+    }
+    const fit = t => { t.lx = Math.max(4, Math.min(w - t.w - 4, t.lx)); t.ly = Math.max(4, Math.min(h - t.h - 4, t.ly));
+      if (t.ly < 190 && t.ly + t.h > 90 && t.lx < 340) t.lx = 340; if (t.lx + t.w > 500 && t.ly < 200) t.ly = 200 };
+    for (let it = 0; it < 6; it++) {
+      for (const t of tags) fit(t);
+      for (let i = 0; i < tags.length; i++) for (let j = i + 1; j < tags.length; j++) {
+        const A = tags[i], B = tags[j], ox = Math.min(A.lx + A.w, B.lx + B.w) - Math.max(A.lx, B.lx) + 8, oy = Math.min(A.ly + A.h, B.ly + B.h) - Math.max(A.ly, B.ly) + 6;
+        if (ox > 0 && oy > 0) { if (ox < oy * 2.5) { const s2 = A.lx < B.lx ? -1 : 1; A.lx += s2 * ox / 2; B.lx -= s2 * ox / 2 } else { const s2 = A.ly < B.ly ? -1 : 1; A.ly += s2 * oy / 2; B.ly -= s2 * oy / 2 } }
+      }
+    }
+    for (const t of tags) {
+      fit(t); t.x = t.x === null ? t.lx : t.x + (t.lx - t.x) * .16; t.y = t.y === null ? t.ly : t.y + (t.ly - t.y) * .16;
+      t.el.style.transform = 'translate(' + t.x.toFixed(1) + 'px,' + t.y.toFixed(1) + 'px)';
+      const ex = Math.max(t.x, Math.min(t.x + t.w, t.ax)), ey = Math.max(t.y, Math.min(t.y + t.h, t.ay));
+      t.ln.setAttribute('d', 'M' + ex.toFixed(1) + ',' + ey.toFixed(1) + 'L' + t.ax.toFixed(1) + ',' + t.ay.toFixed(1)); t.dot.setAttribute('cx', t.ax.toFixed(1)); t.dot.setAttribute('cy', t.ay.toFixed(1));
+    }
+  }
   const tmp = new THREE.Vector3(); let zPrev = S.zoom, last = 0, frames = 0;
   let visible = true; new IntersectionObserver(([e]) => visible = e.isIntersecting).observe(stage);
   stage.classList.add('ready');
@@ -171,7 +213,7 @@ try {
     for (let i = TW.length - 1; i >= 0; i--) { const x = TW[i]; if (now < x.t0) continue; if (x.from === null) x.from = x.o[x.k]; const k = Math.min(1, (now - x.t0) / x.d); x.o[x.k] = x.from + (x.to - x.from) * io(k); if (k >= 1) TW.splice(i, 1) }
     if (Math.abs(S.zoom - zPrev) > 1e-4) { cam.position.sub(controls.target).multiplyScalar(S.zoom / zPrev).add(controls.target); zPrev = S.zoom; dist = cam.position.distanceTo(target) }
     for (const o of P) o.holder.position.copy(tmp.copy(o.ex).multiplyScalar(S.E));
-    J.yaw.g.rotation.y = S.ys; J.sh.g.rotation.z = S.sh; J.el.g.rotation.z = S.el; J.wr.g.rotation.z = S.wr; J.tip.g.rotation.x = S.tip;
+    J.yaw.g.rotation.y = S.ys; J.sh.g.rotation.z = S.sh; J.el.g.rotation.z = S.el; J.wr.g.rotation.z = S.wr; J.tip.g.rotation.x = S.tip; J.jaw.g.rotation.z = S.jaw;
     if (S.amp > 1e-4 || driving) S.ph += dt * .85;
     const dx = 150 * S.amp * Math.sin(S.ph); root.position.x = dx; root.position.y = 1.2 * S.amp * Math.abs(Math.sin(S.ph * 6));
     root.rotation.z = -.012 * S.amp * Math.cos(S.ph); for (const w of wheels) w.rotation.z = -dx / 42.5;
@@ -181,7 +223,7 @@ try {
       place(fromAz + (HOME.az - fromAz) * e, fromEl + (HOME.el - fromEl) * e);
       if (k >= 1) { intro = false; controls.enabled = true }
     } else { controls.autoRotate = S.spin && !reduce && !S.active && now - S.idleAt > 2500; controls.update(dt) }
-    renderer.render(scene, cam);
+    renderer.render(scene, cam); drawTags();
     if (++frames === 3) document.documentElement.dataset.r3 = 'ready';
   });
 } catch (e) { console.error(e); stage.classList.add('nogl') }

@@ -32,6 +32,13 @@ body{font-family:"Segoe UI",system-ui,sans-serif;color:var(--ink);position:relat
 .r3ui button.sm[aria-pressed=true] svg{transform:rotate(-180deg)}
 .r3ui #r3hint{flex-basis:100%;text-align:right}
 .mode{cursor:pointer}
+.r3 .tags{position:absolute;inset:0;pointer-events:none;z-index:1;transition:opacity .3s}
+.r3 .tags svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.r3 .tags path{stroke:var(--red);stroke-width:1.5;fill:none}
+.r3 .tags circle{fill:var(--red);stroke:var(--card);stroke-width:1.5}
+.r3 .tag{position:absolute;left:0;top:0;font:700 11.5px Bahnschrift,"Segoe UI",sans-serif;letter-spacing:.7px;text-transform:uppercase;color:var(--ink);background:var(--card);border:1.5px solid var(--red);border-radius:6px;padding:3px 8px;white-space:nowrap;will-change:transform}
+html.dark .r3 .tag{background:#141518;color:#fff}
+.r3:not(.ready) .tags{opacity:0!important}
 @media (hover:hover) and (pointer:fine){.mode:hover .c{border-color:var(--red)}}
 .r3ui button{font:600 13px "Segoe UI",system-ui;color:var(--ink);background:var(--card);border:1.5px solid var(--line2);border-radius:8px;padding:6px 12px;cursor:pointer;transition:transform 160ms cubic-bezier(.23,1,.32,1)}
 .r3ui button:active{transform:scale(.97)}
@@ -104,10 +111,10 @@ td.s{width:118px}
 .chips span{font-size:11.5px;font-weight:600;color:var(--ink2);background:#EEF2F5;border:1px solid #DCE2E8;border-radius:5px;padding:2px 7px}
 
 /* footer */
-.team{left:60px;right:60px;top:952px;display:grid;grid-template-columns:auto 1fr auto 1fr;gap:0 18px;align-items:start;border-top:1.5px solid var(--line);padding-top:16px}
-.team .k{font-family:Bahnschrift,"Segoe UI";font-weight:700;font-size:14px;letter-spacing:1.6px;color:var(--red);padding-top:3px;white-space:nowrap}
-.team .v{font-size:16px;font-weight:600;line-height:1.5;color:var(--ink)}
-.team .v em{font-style:normal;font-size:11px;font-weight:700;letter-spacing:1.2px;color:var(--red);margin-left:6px;text-transform:uppercase}
+.team{left:60px;right:60px;top:946px;display:grid;grid-template-columns:auto 1fr auto 1fr;gap:0 18px;align-items:start;border-top:1.5px solid var(--line);padding-top:16px}
+.team .k{font-family:Bahnschrift,"Segoe UI";font-weight:700;font-size:17px;letter-spacing:1.6px;color:var(--red);padding-top:4px;white-space:nowrap}
+.team .v{font-size:20.5px;font-weight:600;line-height:1.42;color:var(--ink)}
+.team .v em{font-style:normal;font-size:13px;font-weight:700;letter-spacing:1.2px;color:var(--red);margin-left:6px;text-transform:uppercase}
 .team .v i{font-style:normal;color:var(--line2);margin:0 8px}
 .copy{left:0;right:0;bottom:14px;text-align:center;font-size:14px;color:var(--mute)}
 svg.wires{position:absolute;inset:0;pointer-events:none}
@@ -272,7 +279,7 @@ addEventListener('resize',fitCover);addEventListener('DOMContentLoaded',fitCover
   <div class="k">PROJECT TEAM</div>
   <div class="v">Abdelrahman Ibrahim<i>·</i>Saifeldin Sameh<em>Team leader</em><br>Abdelrahman Adel<i>·</i>Mahmoud Maher</div>
   <div class="k">SUPERVISED BY</div>
-  <div class="v">Prof. Meawad Mohammed ElKholy<i>·</i>Prof. Dr. Wael Seddik Abdel Latif<br>Dr. Nesma Abdelmawla</div>
+  <div class="v">Prof. Meawad Mohammed ElKholy<i>·</i>Prof. Dr. Wael Seddik Abdel Latif<br>Dr. Nesma Abdelmawla<i>·</i>Eng. Manar Ashraf</div>
 </div>
 <div class="abs copy">© Faculty of Computer Science &amp; Engineering — Projects Exhibition 2026 - 2027</div>
 
@@ -336,7 +343,7 @@ setTimeout(()=>{H.classList.add('live');
     c.setAttribute('r','3.2');c.setAttribute('fill','#F2392D');c.setAttribute('class','pulse');
     const m=document.createElementNS(ns,'animateMotion');m.setAttribute('dur',(1.6+(i%3)*.35)+'s');m.setAttribute('repeatCount','indefinite');
     m.setAttribute('begin',(i*.23%1.4).toFixed(2)+'s');m.setAttribute('path',p.getAttribute('d'));c.appendChild(m);(p.ownerSVGElement||svg).appendChild(c)});
-  setInterval(()=>{if(document.hidden||performance.now()<hold)return;show((n+1)%modes.length)},3400);
+  
 },2200);
 })();
 </script>
